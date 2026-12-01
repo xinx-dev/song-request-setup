@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Song Requests — Connect Spotify</title>
+<style>
+  :root { --acc: #A79BFF; --bg: #111216; --card: #1b1d23; --line: rgba(255,255,255,.1); --dim: rgba(255,255,255,.65); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: #fff; font: 15px/1.6 system-ui, 'Segoe UI', sans-serif; }
+  main { max-width: 640px; margin: 48px auto; padding: 0 20px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+  p.lead { color: var(--dim); margin: 0 0 28px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  .step { font-size: 12px; color: var(--acc); font-weight: 600; letter-spacing: .02em; margin-bottom: 4px; }
+  h2 { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+  label { display: block; font-size: 13px; color: var(--dim); margin: 12px 0 6px; }
+  input, textarea { width: 100%; background: #0d0e12; color: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 13px ui-monospace, Consolas, monospace; }
+  textarea { resize: vertical; min-height: 84px; word-break: break-all; }
+  .row { display: flex; gap: 8px; align-items: stretch; }
+  .row input { flex: 1; }
+  button { background: var(--acc); color: #120f2b; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600; font-size: 14px; cursor: pointer; }
+  button.ghost { background: transparent; color: #fff; border: 1px solid var(--line); font-weight: 500; }
+  button:disabled { opacity: .5; cursor: default; }
+  ol { margin: 8px 0 0; padding-left: 20px; color: var(--dim); }
+  ol li { margin: 4px 0; }
+  code { background: #0d0e12; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+  a { color: var(--acc); }
+  .msg { margin-top: 12px; font-size: 14px; }
+  .ok { color: #6be39a; }
+  .err { color: #ff9c9c; }
+  .hidden { display: none; }
+  .warn { font-size: 13px; color: var(--dim); margin-top: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect Spotify to the song request widget</h1>
+  <p class="lead">This page gives you the login code the Pogly widget needs. It runs entirely in your browser and never sends your details anywhere except Spotify.</p>
+
+  <div class="card">
+    <div class="step">Step 1</div>
+    <h2>Create your Spotify app</h2>
+    <ol>
+      <li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify developer dashboard</a> and sign in with the Spotify account you stream music from. It needs Premium.</li>
+      <li>Click <b>Create app</b>. Any name and description work.</li>
+      <li>Under <b>Redirect URIs</b>, add exactly this address:
+        <div class="row" style="margin-top:6px"><input id="redirect" readonly><button class="ghost" id="copy-redirect" type="button">Copy</button></div>
+      </li>
+      <li>Under <b>Which API/SDKs are you planning to use?</b>, tick <b>Web API</b>, then save.</li>
+      <li>Open the app's <b>Settings</b> and copy its <b>Client ID</b>.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <div class="step">Step 2</div>
+    <h2>Log in to Spotify</h2>
+    <label for="client">Client ID</label>
+    <input id="client" placeholder="32 letters and numbers from your Spotify app" autocomplete="off" spellcheck="false">
+    <div style="margin-top:14px"><button id="connect" type="button">Connect Spotify</button></div>
+    <div class="msg" id="connect-msg"></div>
+  </div>
+
+  <div class="card hidden" id="result">
+    <div class="step">Step 3</div>
+    <h2>Copy your login code into Pogly</h2>
+    <p style="margin:0;color:var(--dim)">In the widget's settings, paste the Client ID into <code>sr_spotify_client_id</code> and this code into <code>sr_spotify_login_code</code>.</p>
+    <label for="code">Login code</label>
+    <textarea id="code" readonly></textarea>
+    <div style="margin-top:10px" class="row"><button id="copy-code" type="button">Copy login code</button></div>
+    <p class="warn">Treat this code like a password. It lets the widget see and control your Spotify playback. Anyone with edit access to your Pogly overlay can see widget settings, so only give edit access to people you trust. To revoke it, remove the app at <a href="https://www.spotify.com/account/apps/" target="_blank" rel="noopener">spotify.com/account/apps</a>.</p>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
+  var redirectUri = location.origin + location.pathname;
+  var $ = function (id) { return document.getElementById(id); };
+
+  $('redirect').value = redirectUri;
+  $('client').value = localStorage.getItem('sr_setup_client_id') || '';
+
+  function copy(id, btn) {
+    var el = $(id);
+    el.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject()).catch(function () {
+      document.execCommand('copy');
+    }).finally(function () {
+      var t = btn.textContent; btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = t; }, 1200);
+    });
+  }
+  $('copy-redirect').onclick = function () { copy('redirect', this); };
+  $('copy-code').onclick = function () { copy('code', this); };
+
+  function msg(text, cls) { var m = $('connect-msg'); m.textContent = text; m.className = 'msg ' + (cls || ''); }
+
+  function b64url(bytes) {
+    var s = ''; bytes.forEach(function (b) { s += String.fromCharCode(b); });
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function randomString(len) {
+    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    var arr = crypto.getRandomValues(new Uint8Array(len)), out = '';
+    arr.forEach(function (x) { out += chars[x % chars.length]; });
+    return out;
+  }
+
+  $('connect').onclick = function () {
+    var clientId = $('client').value.trim();
+    if (!/^[0-9a-f]{32}$/i.test(clientId)) { msg('That doesn’t look like a Client ID. It’s 32 letters and numbers.', 'err'); return; }
+    if (!window.crypto || !crypto.subtle) { msg('This page must be opened over https (or http://127.0.0.1) for the login to work.', 'err'); return; }
+    localStorage.setItem('sr_setup_client_id', clientId);
+    var verifier = randomString(64), state = randomString(16);
+    sessionStorage.setItem('sr_setup_verifier', verifier);
+    sessionStorage.setItem('sr_setup_state', state);
+    crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)).then(function (hash) {
+      var params = new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        scope: SCOPES,
+        redirect_uri: redirectUri,
+        code_challenge_method: 'S256',
+        code_challenge: b64url(new Uint8Array(hash)),
+        state: state
+      });
+      location.href = 'https://accounts.spotify.com/authorize?' + params.toString();
+    });
+  };
+
+  // Returning from Spotify
+  var q = new URLSearchParams(location.search);
+  if (q.get('error')) {
+    msg('Spotify said: ' + q.get('error') + '. Check the Redirect URI in your Spotify app matches the one above exactly.', 'err');
+    history.replaceState(null, '', redirectUri);
+  } else if (q.get('code')) {
+    var code = q.get('code');
+    var verifier = sessionStorage.getItem('sr_setup_verifier');
+    var clientId = localStorage.getItem('sr_setup_client_id');
+    var okState = q.get('state') && q.get('state') === sessionStorage.getItem('sr_setup_state');
+    history.replaceState(null, '', redirectUri);
+    if (!verifier || !clientId || !okState) {
+      msg('The login didn’t match this browser session. Click Connect Spotify again.', 'err');
+    } else {
+      msg('Finishing login…');
+      fetch('https://accounts.spotify.com/api/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: code,
+          redirect_uri: redirectUri,
+          client_id: clientId,
+          code_verifier: verifier
+        })
+      }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (res) {
+          sessionStorage.removeItem('sr_setup_verifier');
+          sessionStorage.removeItem('sr_setup_state');
+          if (!res.ok || !res.j.refresh_token) throw new Error(res.j.error_description || res.j.error || 'no login code returned');
+          $('code').value = res.j.refresh_token;
+          $('result').classList.remove('hidden');
+          msg('Connected. Copy your login code below.', 'ok');
+          return fetch('https://api.spotify.com/v1/me', { headers: { Authorization: 'Bearer ' + res.j.access_token } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (me) { if (me && me.display_name) msg('Connected as ' + me.display_name + '. Copy your login code below.', 'ok'); })
+            .catch(function () {});
+        })
+        .catch(function (e) { msg('Login failed: ' + e.message, 'err'); });
+    }
+  }
+})();
+</script>
+</body>
+</html>
