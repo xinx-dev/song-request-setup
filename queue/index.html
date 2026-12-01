@@ -86,7 +86,24 @@
   .toast.bad { background: #4a1f24; color: #ffc2c1; }
   .foot { margin-top: 28px; display: flex; justify-content: space-between; align-items: center; color: var(--faint); font-size: 13px; gap: 10px; flex-wrap: wrap; }
   [hidden] { display: none !important; }
-  @media (max-width: 520px) { .dur { display: none; } .thumb { width: 34px; height: 34px; } .art { width: 60px; height: 60px; } }
+  /* Phones: song text gets the full row; Top / Remove drop onto their own line underneath. */
+  @media (max-width: 560px) {
+    .wrap { padding-top: 18px; }
+    h1 { font-size: 20px; }
+    .dur { display: none; }
+    .art { width: 60px; height: 60px; }
+    .item { flex-wrap: wrap; row-gap: 6px; padding: 8px 10px 10px 4px; }
+    .item .meta { flex: 1 1 0; min-width: 0; }
+    .item .acts { flex: 1 0 100%; justify-content: flex-end; padding-left: 36px; gap: 8px; }
+    .item .acts button { min-height: 38px; padding: 8px 16px; font-size: 14px; }
+    .item .acts button[data-top] { margin-right: auto; }
+    .handle { height: 48px; width: 34px; }
+    .controls button { flex: 1; min-height: 44px; }
+    .controls .vol { flex-basis: 100%; }
+    .controls input[type=range] { height: 32px; }
+    #add-form button { min-height: 44px; }
+    input[type=text], input[type=password] { font-size: 16px; } /* stops iPhone zooming in on tap */
+  }
   @media (prefers-reduced-motion: reduce) { .item { transition: none; } .pill.live i { animation: none; } }
 </style>
 </head>
@@ -172,10 +189,24 @@
   }
   function b64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
   function unb64(s) { var bin = atob(s), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+  // Older phones (before iOS 16.4) lack DecompressionStream: load a small inflate library only then.
+  var pakoReady = null;
+  function loadPako() {
+    if (!pakoReady) pakoReady = new Promise(function (ok, fail) {
+      var s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js';
+      s.onload = function () { ok(window.pako); }; s.onerror = fail;
+      document.head.appendChild(s);
+    });
+    return pakoReady;
+  }
   function squeeze(bytes, mode) {
-    if (typeof CompressionStream === 'undefined') return Promise.resolve(null);
-    var st = mode === 'compress' ? new CompressionStream('deflate') : new DecompressionStream('deflate');
-    return new Response(new Blob([bytes]).stream().pipeThrough(st)).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+    if (mode === 'compress') {
+      if (typeof CompressionStream === 'undefined') return Promise.resolve(null);   // send uncompressed; the widget accepts both
+      return new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+    }
+    if (typeof DecompressionStream === 'undefined') return loadPako().then(function (p) { return p.inflate(bytes); });
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer().then(function (b) { return new Uint8Array(b); });
   }
   function sealMsg(aes, obj) {
     var plain = new TextEncoder().encode(JSON.stringify(obj));
@@ -433,23 +464,38 @@
     send({ op: 'move', rid: rid, to: to });
   }
 
-  /* ---------- drag and drop (mouse + touch) ---------- */
+  /* ---------- drag and drop (mouse + touch), scrolls the page near the screen edges ---------- */
   var drag = null;
   $('queue').addEventListener('pointerdown', function (e) {
     var h = e.target.closest('.handle');
     if (!h || h.classList.contains('locked') || e.button > 0) return;
     var li = h.closest('.item'), items = Array.prototype.slice.call($('queue').children);
     e.preventDefault();
-    h.setPointerCapture(e.pointerId);
+    try { h.setPointerCapture(e.pointerId); } catch (x) {}
     var rects = items.map(function (x) { return x.getBoundingClientRect(); });
-    drag = { li: li, h: h, items: items, rects: rects, from: items.indexOf(li), to: items.indexOf(li), y0: e.clientY,
+    drag = { li: li, h: h, items: items, rects: rects, from: items.indexOf(li), to: items.indexOf(li),
+             y0: e.clientY + window.scrollY, y: e.clientY,
              step: rects.length > 1 ? rects[1].top - rects[0].top : rects[0].height + 8,
              min: state && state.locked != null ? 1 : 0 };
     li.classList.add('dragging');
+    if (navigator.vibrate) try { navigator.vibrate(10); } catch (x) {}
+    requestAnimationFrame(autoScroll);
   });
+  function autoScroll() {
+    if (!drag) return;
+    var edge = 70, speed = 0, vh = window.innerHeight;
+    if (drag.y < edge) speed = -Math.ceil((edge - drag.y) / 5);
+    else if (drag.y > vh - edge) speed = Math.ceil((drag.y - (vh - edge)) / 5);
+    if (speed) { window.scrollBy(0, speed); layoutDrag(); }
+    requestAnimationFrame(autoScroll);
+  }
   $('queue').addEventListener('pointermove', function (e) {
     if (!drag) return;
-    var dy = e.clientY - drag.y0;
+    drag.y = e.clientY;
+    layoutDrag();
+  });
+  function layoutDrag() {
+    var dy = drag.y + window.scrollY - drag.y0;
     drag.li.style.transform = 'translateY(' + dy + 'px)';
     var to = Math.round(drag.from + dy / drag.step);
     to = Math.max(drag.min, Math.min(drag.items.length - 1, to));
@@ -461,7 +507,7 @@
       if (drag.from > to && i >= to && i < drag.from) shift = drag.step;
       x.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
     });
-  });
+  }
   function endDrag() {
     if (!drag) return;
     var d = drag; drag = null;
