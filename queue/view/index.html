@@ -207,13 +207,41 @@
     listen();
   });
 
+  var ws = null, wsActivity = 0;
   function listen(backoff) {
     backoff = backoff || 2000;
-    var opened = false, ws = new WebSocket('wss://ntfy.sh/' + keys.topic + '/ws');
-    ws.onopen = function () { opened = true; };
-    ws.onmessage = function (e) { var m; try { m = JSON.parse(e.data); } catch (x) { return; } handle(m, false); };
-    ws.onclose = function () { setTimeout(function () { listen(opened ? 2000 : Math.min(backoff * 2, 30000)); }, opened ? 1500 : backoff); };
+    var opened = false, done = false, sock = new WebSocket('wss://ntfy.sh/' + keys.topic + '/ws');
+    ws = sock; wsActivity = Date.now();
+    sock.onopen = function () { opened = true; wsActivity = Date.now(); };
+    sock.onerror = function () { try { sock.close(); } catch (x) {} };
+    sock.onmessage = function (e) { wsActivity = Date.now(); var m; try { m = JSON.parse(e.data); } catch (x) { return; } handle(m, false); };
+    sock.onclose = function () {
+      if (done) return;
+      done = true;
+      setTimeout(function () { listen(opened ? 2000 : Math.min(backoff * 2, 30000)); }, opened ? 1500 : backoff);
+    };
   }
+  // Self-repair: reconnect if the connection went silent (ntfy.sh keepalives stop), and catch up
+  // with the latest saved queue whenever the page comes back into view.
+  function reconnect() {
+    if (!ws) return;
+    var dead = ws; ws = null;
+    try { dead.close(); } catch (x) {}
+    if (dead.onclose) dead.onclose();
+  }
+  function catchUp() {
+    if (!keys) return;
+    fetch('https://ntfy.sh/' + keys.topic + '/json?poll=1&since=latest').then(function (r) { return r.text(); }).then(function (txt) {
+      var lines = txt.trim().split('\n').filter(Boolean);
+      if (lines.length) handle(JSON.parse(lines[lines.length - 1]), true);
+    }).catch(function () {});
+  }
+  setInterval(function () { if (ws && Date.now() - wsActivity > 120000) { reconnect(); catchUp(); } }, 30000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || !keys) return;
+    if (Date.now() - wsActivity > 60000) reconnect();
+    catchUp();
+  });
 
   function handle(m, fromCache) {
     if (!m || m.event !== 'message' || m.id === lastId) return;

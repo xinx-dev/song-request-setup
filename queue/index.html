@@ -304,19 +304,43 @@
     });
   }
 
+  var wsActivity = 0;
   function listen(backoff) {
     backoff = backoff || 2000;
     if (!relay) return;
-    var opened = false;
-    ws = new WebSocket('wss://ntfy.sh/' + relay.stateTopic + '/ws');
-    ws.onopen = function () { opened = true; };
-    ws.onmessage = function (e) { var m; try { m = JSON.parse(e.data); } catch (x) { return; } handle(m, false); };
-    ws.onclose = function () {
+    var opened = false, done = false, sock = new WebSocket('wss://ntfy.sh/' + relay.stateTopic + '/ws');
+    ws = sock; wsActivity = Date.now();
+    sock.onopen = function () { opened = true; wsActivity = Date.now(); };
+    sock.onerror = function () { try { sock.close(); } catch (x) {} };
+    sock.onmessage = function (e) { wsActivity = Date.now(); var m; try { m = JSON.parse(e.data); } catch (x) { return; } handle(m, false); };
+    sock.onclose = function () {
+      if (done) return;
+      done = true;
       if (closing || !relay) return;
       setStatus('wait', 'Reconnecting…');
       setTimeout(function () { listen(opened ? 2000 : Math.min(backoff * 2, 30000)); }, opened ? 1500 : backoff);
     };
   }
+
+  // Self-repair: ntfy.sh sends a keepalive about every 45 s. Silence means the connection died
+  // quietly (phone locked, Wi-Fi switch): reconnect. While the player isn't answering, keep asking.
+  function reconnect() {
+    if (!ws) return;
+    var dead = ws; ws = null;
+    try { dead.close(); } catch (x) {}
+    if (dead.onclose) dead.onclose();
+  }
+  setInterval(function () {
+    if (!relay || closing) return;
+    if (ws && Date.now() - wsActivity > 120000) reconnect();
+    // Only nudge when nothing has arrived for longer than the widget's 10-minute check-in.
+    if (Date.now() - gotAt > 11 * 60000) send({ op: 'hello' }, true);
+  }, 30000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || !relay || closing) return;
+    if (Date.now() - wsActivity > 60000) reconnect();
+    send({ op: 'hello' }, true);
+  });
 
   function handle(m, fromCache) {
     if (!m || m.event !== 'message' || m.id === lastMsgId) return;
