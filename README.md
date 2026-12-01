@@ -11,7 +11,7 @@ https://xinx-dev.github.io/song-request-setup/queue/
 
 See and manage the song request queue live: drag to reorder, remove, add songs, skip, open/close requests and set the volume.
 Enter the Twitch channel and the manager key (the widget's `sr_manager_key` setting). The page and the widget talk through
-[ntfy.sh](https://ntfy.sh); everything is encrypted with a key derived from the manager key, so ntfy.sh only relays unreadable text.
+The page and the widget talk through two free public MQTT servers (HiveMQ and Mosquitto) at the same time. Everything is encrypted with a key derived from the manager key, so the servers only relay unreadable text.
 
 ## Queue for viewers (read-only)
 
