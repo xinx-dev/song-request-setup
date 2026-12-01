@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Song Request Queue</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --bg: #0f0f14; --panel: #17171f; --panel2: #1f1f2a; --line: rgba(255,255,255,.09);
+    --ink: #f3f2f8; --dim: rgba(243,242,248,.62); --faint: rgba(243,242,248,.4);
+    --acc: #A79BFF; --acc-ink: #17123d; --open: #1DB954; --closed: #E24B4A; --warn: #ffcf70;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 'Inter', system-ui, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 28px max(16px, env(safe-area-inset-right)) 80px max(16px, env(safe-area-inset-left)); }
+  h1 { font-size: 22px; margin: 0; font-weight: 700; letter-spacing: -.01em; }
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+  .top .grow { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--panel2); color: var(--dim); }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+  .pill.live i { background: var(--open); animation: pulse 1.6s ease-in-out infinite; }
+  .pill.live { color: var(--ink); }
+  .pill.wait i { background: var(--warn); }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; }
+  label { display: block; font-size: 13px; color: var(--dim); margin: 14px 0 6px; font-weight: 500; }
+  input[type=text], input[type=password] { width: 100%; background: #0b0b10; color: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: 11px 12px; font: inherit; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .hint { font-size: 13px; color: var(--faint); margin: 6px 0 0; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > input { flex: 1; min-width: 0; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 9px; padding: 10px 16px; font-weight: 600; background: var(--panel2); color: var(--ink); }
+  button:hover { filter: brightness(1.15); }
+  button.primary { background: var(--acc); color: var(--acc-ink); }
+  button.danger { background: rgba(226,75,74,.16); color: #ff9e9d; }
+  button.small { padding: 6px 10px; font-size: 13px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; color: var(--dim); }
+  .check input { width: 18px; height: 18px; accent-color: var(--acc); }
+  .err { color: #ff9e9d; font-size: 14px; margin-top: 10px; }
+
+  .now { display: flex; gap: 14px; align-items: center; }
+  .art { width: 72px; height: 72px; border-radius: 8px; background: var(--panel2) center/cover no-repeat; border: 2px solid var(--acc); flex-shrink: 0; }
+  .now .meta { flex: 1; min-width: 0; }
+  .title { font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .by { color: var(--acc); font-size: 13px; }
+  .bar { height: 4px; background: rgba(255,255,255,.1); border-radius: 2px; overflow: hidden; margin-top: 10px; }
+  .bar i { display: block; height: 100%; background: var(--acc); width: 0; }
+  .times { display: flex; justify-content: space-between; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .controls .vol { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 180px; color: var(--dim); font-size: 13px; }
+  .controls input[type=range] { flex: 1; accent-color: var(--acc); }
+  .tag { font-weight: 700; }
+  .tag.open { background: rgba(29,185,84,.18); color: #6be39a; }
+  .tag.closed { background: rgba(226,75,74,.18); color: #ff9e9d; }
+
+  .qhead { display: flex; align-items: baseline; justify-content: space-between; margin: 22px 2px 10px; }
+  .qhead h2 { font-size: 16px; margin: 0; }
+  .qhead span { color: var(--faint); font-size: 13px; }
+  ol.queue { list-style: none; margin: 0; padding: 0; position: relative; }
+  .item { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 8px 6px; margin-bottom: 8px; touch-action: pan-y; transition: transform .15s ease; }
+  .item.dragging { transition: none; z-index: 5; position: relative; box-shadow: 0 10px 30px rgba(0,0,0,.5); border-color: var(--acc); }
+  .item.pending { opacity: .6; }
+  .handle { width: 30px; height: 40px; display: flex; align-items: center; justify-content: center; color: var(--faint); cursor: grab; touch-action: none; border-radius: 6px; flex-shrink: 0; }
+  .handle:hover { color: var(--ink); background: var(--panel2); }
+  .handle.locked { cursor: default; visibility: hidden; }
+  .num { color: var(--acc); font-weight: 700; width: 26px; text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .thumb { width: 40px; height: 40px; border-radius: 6px; background: var(--panel2) center/cover no-repeat; flex-shrink: 0; }
+  .item .meta { flex: 1; min-width: 0; }
+  .item .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .s { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lock { font-size: 11px; font-weight: 600; color: var(--acc); background: rgba(167,155,255,.12); padding: 2px 7px; border-radius: 6px; margin-left: 6px; }
+  .dur { color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .item .acts { display: flex; gap: 4px; flex-shrink: 0; }
+  .empty { text-align: center; color: var(--faint); padding: 28px 10px; border: 1px dashed var(--line); border-radius: 10px; }
+  .more { text-align: center; color: var(--faint); font-size: 13px; padding: 6px; }
+  .banner { background: rgba(255,207,112,.12); color: var(--warn); border-radius: 10px; padding: 12px 14px; font-size: 14px; margin-bottom: 14px; }
+  .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px); background: #2a2838; color: var(--ink); padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: .2s; pointer-events: none; max-width: calc(100% - 32px); }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+  .toast.bad { background: #4a1f24; color: #ffc2c1; }
+  .foot { margin-top: 28px; display: flex; justify-content: space-between; align-items: center; color: var(--faint); font-size: 13px; gap: 10px; flex-wrap: wrap; }
+  [hidden] { display: none !important; }
+  @media (max-width: 520px) { .dur { display: none; } .thumb { width: 34px; height: 34px; } .art { width: 60px; height: 60px; } }
+  @media (prefers-reduced-motion: reduce) { .item { transition: none; } .pill.live i { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1 class="grow">Song request queue</h1>
+    <span class="pill" id="status"><i></i><span id="status-tx">Not connected</span></span>
+  </div>
+
+  <!-- Connect -->
+  <section class="card" id="connect">
+    <p style="margin:0;color:var(--dim)">See and change the song request queue while the stream is live. You need the streamer's Twitch channel name and their <b>manager key</b>.</p>
+    <form id="connect-form" autocomplete="off">
+      <label for="f-channel">Twitch channel</label>
+      <input type="text" id="f-channel" placeholder="yourchannel" spellcheck="false" autocapitalize="off">
+      <label for="f-key">Manager key</label>
+      <div class="row"><input type="password" id="f-key" placeholder="The key the streamer gave you" spellcheck="false" autocapitalize="off"><button type="button" class="small" id="f-show">Show</button></div>
+      <p class="hint">It's the <b>sr_manager_key</b> setting in the streamer's Pogly widget.</p>
+      <label for="f-name">Your name (shown when you add a song)</label>
+      <input type="text" id="f-name" placeholder="Queue manager" maxlength="40">
+      <label class="check"><input type="checkbox" id="f-remember" checked> Remember on this device</label>
+      <div style="margin-top:18px"><button type="submit" class="primary" id="f-go">Connect</button></div>
+      <div class="err" id="f-err" hidden></div>
+    </form>
+  </section>
+
+  <!-- Live -->
+  <section id="live" hidden>
+    <div class="banner" id="banner" hidden></div>
+
+    <div class="card">
+      <div class="now">
+        <div class="art" id="n-art"></div>
+        <div class="meta">
+          <div class="title" id="n-title">Nothing playing</div>
+          <div class="sub" id="n-artist"></div>
+          <div class="by" id="n-by"></div>
+        </div>
+      </div>
+      <div class="bar"><i id="n-bar"></i></div>
+      <div class="times"><span id="n-cur">0:00</span><span id="n-dur">0:00</span></div>
+      <div class="controls">
+        <button type="button" id="c-skip">Skip song</button>
+        <button type="button" class="tag open" id="c-open">Requests open</button>
+        <div class="vol"><span>Volume</span><input type="range" id="c-vol" min="0" max="100" step="1" value="50" aria-label="Volume"><span id="c-vol-tx" style="width:2.5em;text-align:right">–</span></div>
+      </div>
+    </div>
+
+    <form class="card" id="add-form" style="padding:14px">
+      <div class="row"><input type="text" id="a-q" placeholder="Add a song: artist and title, or a Spotify link" autocomplete="off"><button type="submit" class="primary">Add</button></div>
+    </form>
+
+    <div class="qhead"><h2>Queue</h2><span id="q-count"></span></div>
+    <ol class="queue" id="queue"></ol>
+    <div class="more" id="q-more" hidden></div>
+
+    <div class="foot">
+      <span id="updated">Waiting for the player…</span>
+      <button type="button" class="small" id="disconnect">Disconnect</button>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- crypto: identical to the widget ---------- */
+  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  function relayKeys(channel, key) {
+    var enc = new TextEncoder();
+    return crypto.subtle.importKey('raw', enc.encode(key), 'PBKDF2', false, ['deriveBits']).then(function (base) {
+      return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode('pogly-song-requests|' + channel.toLowerCase()), iterations: 150000, hash: 'SHA-256' }, base, 512);
+    }).then(function (bits) {
+      var b = new Uint8Array(bits), name = 'psr-' + hex(b.slice(32, 52));
+      return crypto.subtle.importKey('raw', b.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']).then(function (aes) {
+        return { aes: aes, stateTopic: name + '-s', cmdTopic: name + '-c' };
+      });
+    });
+  }
+  function b64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+  function unb64(s) { var bin = atob(s), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+  function squeeze(bytes, mode) {
+    if (typeof CompressionStream === 'undefined') return Promise.resolve(null);
+    var st = mode === 'compress' ? new CompressionStream('deflate') : new DecompressionStream('deflate');
+    return new Response(new Blob([bytes]).stream().pipeThrough(st)).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+  function sealMsg(aes, obj) {
+    var plain = new TextEncoder().encode(JSON.stringify(obj));
+    return squeeze(plain, 'compress').then(function (z) {
+      var body = z || plain, data = new Uint8Array(body.length + 1);
+      data[0] = z ? 1 : 0; data.set(body, 1);
+      var iv = crypto.getRandomValues(new Uint8Array(12));
+      return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, aes, data).then(function (ct) {
+        var out = new Uint8Array(12 + ct.byteLength); out.set(iv, 0); out.set(new Uint8Array(ct), 12);
+        return 'psr1.' + b64(out);
+      });
+    });
+  }
+  function openMsg(aes, text) {
+    if (typeof text !== 'string' || text.indexOf('psr1.') !== 0) return Promise.reject(new Error('not ours'));
+    var raw = unb64(text.slice(5));
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, aes, raw.slice(12)).then(function (pt) {
+      var d = new Uint8Array(pt), body = d.slice(1);
+      return (d[0] === 1 ? squeeze(body, 'decompress') : Promise.resolve(body)).then(function (b) { return JSON.parse(new TextDecoder().decode(b)); });
+    });
+  }
+
+  /* ---------- helpers ---------- */
+  function fmt(ms) { ms = Math.max(0, ms || 0); var s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+  function read(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  var toastTimer;
+  function toast(msg, bad) {
+    var t = $('toast'); t.textContent = msg; t.classList.toggle('bad', !!bad); t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 3500);
+  }
+  function setStatus(kind, text) {
+    var s = $('status'); s.className = 'pill' + (kind ? ' ' + kind : ''); $('status-tx').textContent = text;
+  }
+
+  /* ---------- state ---------- */
+  var relay = null, ws = null, state = null, gotAt = 0, lastMsgId = '', helloTimer = null, closing = false;
+  var myName = '';
+
+  $('f-channel').value = read('srq-channel');
+  $('f-key').value = read('srq-key');
+  $('f-name').value = read('srq-name');
+  $('f-show').onclick = function () {
+    var k = $('f-key'); k.type = k.type === 'password' ? 'text' : 'password';
+    this.textContent = k.type === 'password' ? 'Show' : 'Hide';
+  };
+
+  $('connect-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var ch = $('f-channel').value.trim().replace(/^#/, '').replace(/^https?:\/\/(www\.)?twitch\.tv\//i, '').replace(/\/.*$/, '').toLowerCase();
+    var key = $('f-key').value;
+    myName = $('f-name').value.trim() || 'Queue manager';
+    var err = $('f-err'); err.hidden = true;
+    if (!ch) { err.textContent = 'Enter the Twitch channel name.'; err.hidden = false; return; }
+    if (!key) { err.textContent = 'Enter the manager key.'; err.hidden = false; return; }
+    if (!window.crypto || !crypto.subtle) { err.textContent = 'This browser can’t do the encryption this page needs. Try an up-to-date Chrome, Edge, Firefox or Safari.'; err.hidden = false; return; }
+    if ($('f-remember').checked) { store('srq-channel', ch); store('srq-key', key); store('srq-name', $('f-name').value.trim()); }
+    else { store('srq-channel', null); store('srq-key', null); store('srq-name', null); }
+    $('f-go').textContent = 'Connecting…';
+    relayKeys(ch, key).then(function (k) { relay = k; start(); })
+      .catch(function () { err.textContent = 'Couldn’t connect. Try again.'; err.hidden = false; })
+      .finally(function () { $('f-go').textContent = 'Connect'; });
+  });
+
+  $('disconnect').onclick = function () {
+    closing = true; if (ws) ws.close(); relay = null; state = null;
+    $('live').hidden = true; $('connect').hidden = false; setStatus('', 'Not connected');
+    clearTimeout(helloTimer);
+  };
+
+  function start() {
+    closing = false;
+    $('connect').hidden = true; $('live').hidden = false;
+    setStatus('wait', 'Connecting…');
+    render();
+    // Latest saved queue (may be a few minutes old), then live updates.
+    fetch('https://ntfy.sh/' + relay.stateTopic + '/json?poll=1&since=latest').then(function (r) { return r.text(); }).then(function (txt) {
+      var lines = txt.trim().split('\n').filter(Boolean);
+      if (!lines.length) return;
+      var m = JSON.parse(lines[lines.length - 1]);
+      return handle(m, true);
+    }).catch(function () {}).then(function () {
+      listen();
+      send({ op: 'hello' }, true);
+      clearTimeout(helloTimer);
+      helloTimer = setTimeout(function () {
+        if (Date.now() - gotAt > 9000) {
+          showBanner(state
+            ? 'The player hasn’t answered. This queue may be out of date. Make sure OBS is open with the overlay showing.'
+            : 'Nothing from the player yet. Check the channel name and manager key match the widget’s settings, and that OBS is open with the overlay.');
+          setStatus('wait', 'Player not responding');
+        }
+      }, 10000);
+    });
+  }
+
+  function listen(backoff) {
+    backoff = backoff || 2000;
+    if (!relay) return;
+    var opened = false;
+    ws = new WebSocket('wss://ntfy.sh/' + relay.stateTopic + '/ws');
+    ws.onopen = function () { opened = true; };
+    ws.onmessage = function (e) { var m; try { m = JSON.parse(e.data); } catch (x) { return; } handle(m, false); };
+    ws.onclose = function () {
+      if (closing || !relay) return;
+      setStatus('wait', 'Reconnecting…');
+      setTimeout(function () { listen(opened ? 2000 : Math.min(backoff * 2, 30000)); }, opened ? 1500 : backoff);
+    };
+  }
+
+  function handle(m, fromCache) {
+    if (!m || m.event !== 'message' || m.id === lastMsgId) return;
+    lastMsgId = m.id;
+    return openMsg(relay.aes, m.message).then(function (s) {
+      if (!s || s.t !== 'state') return;
+      if (state && s.sentAt < state.sentAt) return;
+      state = s;
+      if (!fromCache) { gotAt = Date.now(); showBanner(''); setStatus('live', 'Live'); }
+      else { var age = Date.now() - (m.time * 1000); setStatus('wait', 'Last update ' + ago(age)); }
+      pending = {};
+      render();
+    }).catch(function () {});
+  }
+  function ago(ms) { var m = Math.round(ms / 60000); return m < 1 ? 'just now' : m + ' min ago'; }
+  function showBanner(text) { var b = $('banner'); b.textContent = text; b.hidden = !text; }
+
+  /* ---------- sending commands ---------- */
+  var pending = {};
+  function send(cmd, quiet) {
+    if (!relay) return Promise.resolve();
+    cmd.t = 'cmd'; cmd.id = Math.random().toString(36).slice(2) + Date.now().toString(36); cmd.ts = Date.now(); cmd.by = myName;
+    return sealMsg(relay.aes, cmd).then(function (text) {
+      return fetch('https://ntfy.sh/' + relay.cmdTopic, { method: 'POST', body: text });
+    }).then(function (r) {
+      if (r.status === 429) { toast('Too many changes in a row. Wait a few seconds and try again.', true); return; }
+      if (!r.ok) throw new Error(r.status);
+      if (!quiet) waitForPlayer();
+    }).catch(function () { toast('Couldn’t send that. Check your internet connection.', true); });
+  }
+  var answerTimer;
+  function waitForPlayer() {
+    var sentAt = Date.now();
+    clearTimeout(answerTimer);
+    answerTimer = setTimeout(function () {
+      if (gotAt < sentAt) toast('The player didn’t confirm that change. Is OBS open?', true);
+    }, 12000);
+  }
+
+  /* ---------- render ---------- */
+  function render() {
+    var s = state;
+    var now = s && s.now;
+    $('n-title').textContent = now ? now.name : (s ? 'Nothing playing' : 'Waiting for the player…');
+    $('n-artist').textContent = now ? now.artists : '';
+    $('n-by').textContent = now ? 'Requested by ' + now.by : '';
+    $('n-art').style.backgroundImage = now && now.art ? 'url("' + now.art + '")' : '';
+    $('n-dur').textContent = fmt(now ? now.dur : 0);
+    var open = !s || s.open;
+    var o = $('c-open');
+    o.className = 'tag ' + (open ? 'open' : 'closed');
+    o.textContent = (s && s.cmd ? s.cmd : '!sr') + (open ? ' open' : ' closed');
+    o.title = open ? 'Click to close requests' : 'Click to open requests';
+    if (s && typeof s.volume === 'number' && !volDragging) { $('c-vol').value = s.volume; $('c-vol-tx').textContent = s.volume; }
+    renderQueue();
+    tick();
+    $('updated').textContent = s ? (gotAt ? 'Updated live' : 'Showing the last saved queue') : 'Waiting for the player…';
+  }
+  function tick() {
+    var s = state;
+    if (!s || !s.now) { $('n-bar').style.width = '0%'; $('n-cur').textContent = '0:00'; return; }
+    var p = s.progress + (s.playing ? Date.now() - s.sentAt : 0);
+    p = Math.max(0, Math.min(p, s.now.dur));
+    $('n-bar').style.width = (s.now.dur ? p / s.now.dur * 100 : 0).toFixed(2) + '%';
+    $('n-cur').textContent = fmt(p);
+  }
+  setInterval(tick, 500);
+
+  function renderQueue() {
+    var s = state, list = $('queue');
+    var q = s ? s.queue : [];
+    $('q-count').textContent = q.length ? q.length + (q.length === 1 ? ' song' : ' songs') : '';
+    $('q-more').hidden = !(s && s.more);
+    if (s && s.more) $('q-more').textContent = '+' + s.more + ' more not shown (the queue is very long)';
+    if (!q.length) {
+      list.innerHTML = '<li class="empty">' + (s ? 'No requests yet. ' + (s.upNext ? 'Up next from ' + esc(s.streamer || 'the streamer') + '’s music: ' + esc(s.upNext.name) + '.' : '') : 'The queue will show here once the player connects.') + '</li>';
+      return;
+    }
+    list.innerHTML = q.map(function (it, i) {
+      var locked = s.locked === it.rid;
+      return '<li class="item' + (pending[it.rid] ? ' pending' : '') + '" data-rid="' + it.rid + '" data-locked="' + (locked ? 1 : 0) + '">' +
+        '<span class="handle' + (locked ? ' locked' : '') + '" aria-label="Drag to reorder" title="Drag to reorder">' +
+        '<svg width="14" height="20" viewBox="0 0 14 20" fill="currentColor" aria-hidden="true"><circle cx="4" cy="4" r="1.6"/><circle cx="10" cy="4" r="1.6"/><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="4" cy="16" r="1.6"/><circle cx="10" cy="16" r="1.6"/></svg></span>' +
+        '<span class="num">#' + (i + 1) + '</span>' +
+        '<span class="thumb"' + (it.art ? ' style="background-image:url(&quot;' + esc(it.art) + '&quot;)"' : '') + '></span>' +
+        '<span class="meta"><div class="t">' + esc(it.name) + (locked ? '<span class="lock">Up next in Spotify</span>' : '') + '</div>' +
+        '<div class="s">' + esc(it.artists) + ' · ' + esc(it.user) + '</div></span>' +
+        '<span class="dur">' + fmt(it.dur) + '</span>' +
+        '<span class="acts">' +
+        (i > (s.locked != null ? 1 : 0) ? '<button type="button" class="small" data-top="' + it.rid + '" title="Move to the front">Top</button>' : '') +
+        '<button type="button" class="small danger" data-del="' + it.rid + '">Remove</button></span></li>';
+    }).join('');
+  }
+
+  /* ---------- actions ---------- */
+  $('c-skip').onclick = function () { send({ op: 'skip' }); toast('Skipping…'); };
+  $('c-open').onclick = function () {
+    if (!state) return;
+    var open = !state.open;
+    state.open = open; render();
+    send({ op: open ? 'open' : 'close' });
+  };
+  var volDragging = false, volTimer;
+  $('c-vol').addEventListener('input', function () {
+    volDragging = true; $('c-vol-tx').textContent = this.value;
+    clearTimeout(volTimer);
+    var v = this.value;
+    volTimer = setTimeout(function () { volDragging = false; send({ op: 'volume', v: +v }); }, 600);
+  });
+  $('add-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = $('a-q').value.trim();
+    if (!q) { toast('Type a song first.', true); return; }
+    send({ op: 'add', q: q }); $('a-q').value = '';
+    toast('Adding “' + q + '”…');
+  });
+
+  $('queue').addEventListener('click', function (e) {
+    var del = e.target.closest('[data-del]'), top = e.target.closest('[data-top]');
+    if (del) {
+      if (del.dataset.confirm) {
+        var rid = +del.dataset.del;
+        pending[rid] = 1;
+        state.queue = state.queue.filter(function (q) { return q.rid !== rid; });
+        renderQueue();
+        send({ op: 'delete', rid: rid });
+      } else {
+        del.dataset.confirm = '1'; del.textContent = 'Sure?';
+        setTimeout(function () { if (del.isConnected) { delete del.dataset.confirm; del.textContent = 'Remove'; } }, 3000);
+      }
+    } else if (top) {
+      var r = +top.dataset.top;
+      moveLocal(r, state.locked != null ? 1 : 0);
+    }
+  });
+
+  function moveLocal(rid, to) {
+    var q = state.queue, from = -1;
+    for (var i = 0; i < q.length; i++) if (q[i].rid === rid) from = i;
+    if (from < 0 || from === to) return;
+    var it = q.splice(from, 1)[0];
+    q.splice(to, 0, it);
+    pending[rid] = 1;
+    renderQueue();
+    send({ op: 'move', rid: rid, to: to });
+  }
+
+  /* ---------- drag and drop (mouse + touch) ---------- */
+  var drag = null;
+  $('queue').addEventListener('pointerdown', function (e) {
+    var h = e.target.closest('.handle');
+    if (!h || h.classList.contains('locked') || e.button > 0) return;
+    var li = h.closest('.item'), items = Array.prototype.slice.call($('queue').children);
+    e.preventDefault();
+    h.setPointerCapture(e.pointerId);
+    var rects = items.map(function (x) { return x.getBoundingClientRect(); });
+    drag = { li: li, h: h, items: items, rects: rects, from: items.indexOf(li), to: items.indexOf(li), y0: e.clientY,
+             step: rects.length > 1 ? rects[1].top - rects[0].top : rects[0].height + 8,
+             min: state && state.locked != null ? 1 : 0 };
+    li.classList.add('dragging');
+  });
+  $('queue').addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dy = e.clientY - drag.y0;
+    drag.li.style.transform = 'translateY(' + dy + 'px)';
+    var to = Math.round(drag.from + dy / drag.step);
+    to = Math.max(drag.min, Math.min(drag.items.length - 1, to));
+    drag.to = to;
+    drag.items.forEach(function (x, i) {
+      if (x === drag.li) return;
+      var shift = 0;
+      if (drag.from < to && i > drag.from && i <= to) shift = -drag.step;
+      if (drag.from > to && i >= to && i < drag.from) shift = drag.step;
+      x.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
+    });
+  });
+  function endDrag() {
+    if (!drag) return;
+    var d = drag; drag = null;
+    d.items.forEach(function (x) { x.style.transform = ''; });
+    d.li.classList.remove('dragging');
+    if (d.to !== d.from) moveLocal(+d.li.dataset.rid, d.to);
+  }
+  $('queue').addEventListener('pointerup', endDrag);
+  $('queue').addEventListener('pointercancel', endDrag);
+
+  // Reconnect automatically if details were remembered.
+  if ($('f-channel').value && $('f-key').value) {
+    $('connect-form').requestSubmit ? $('connect-form').requestSubmit() : $('f-go').click();
+  }
+})();
+</script>
+</body>
+</html>
